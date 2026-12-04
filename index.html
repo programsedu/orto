@@ -1322,9 +1322,14 @@ function renderStepUI(k){
   if(!n){el.innerHTML='<button class="btn small" data-a="start">▶ Postupak crtanja</button>';}
   else el.innerHTML='<div class="stepbox"><b>Korak '+n+' od '+N+': '+esc(stepTitle(k,n,curGeo))+'.</b> '+esc(stepText(k,n,curGeo))+'</div>'+
     '<div class="row" style="margin-top:6px"><button class="btn small" data-a="prev"'+(n<=1?' disabled':'')+'>◀ Prethodni</button>'+
-    '<button class="btn small" data-a="next"'+(n>=N?' disabled':'')+'>Sledeći ▶</button><button class="btn small" data-a="end">Gotov crtež</button></div>';
+    '<button class="btn small" data-a="next"'+(n>=N?' disabled':'')+'>Sledeći ▶</button><button class="btn small" data-a="end">Gotov crtež</button>'+
+    (n>=2&&n<N?((axAnim&&axAnim.k===k)?'<button class="btn small primary" data-a="stop">■ Zaustavi</button>':'<button class="btn small primary" data-a="anim">🎬 Animacija</button>')+
+      '<select class="btn small" data-a="speed" title="Brzina animacije">'+[[0.5,'Sporo'],[1,'Normalno'],[2,'Brzo']].map(([v,t])=>'<option value="'+v+'"'+(axSpeed==v?' selected':'')+'>'+t+'</option>').join('')+'</select>':'')+'</div>';
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>{const a=b.dataset.a;
+    if(a==='anim'){startAxAnim(k);return;}
+    if(a==='stop'){stopAxAnim();drawAxo();return;}
     axStep[k]=a==='start'?1:a==='prev'?Math.max(1,n-1):a==='next'?Math.min(N,n+1):0;drawAxo();});
+  const sp=el.querySelector('select');if(sp)sp.onchange=()=>{axSpeed=+sp.value;try{localStorage.setItem('orto-axspeed',sp.value);}catch(e){}};
 }
 // delovi segmenata iz A koji (ne) leže na segmentima iz B
 function diffSegs(A,B){
@@ -1343,6 +1348,144 @@ function faceSegs(geo,p,pr){
   for(const [A,B] of geo.feat)if(Math.abs(A[ci]-val)<1e-4&&Math.abs(B[ci]-val)<1e-4){const a=pr(A),b=pr(B);out.push([a[0],a[1],b[0],b[1]]);}
   return out;
 }
+
+/* ---------- animacija crtanja trouglovima ---------- */
+let axAnim=null,axSpeed=1;try{const v=+localStorage.getItem('orto-axspeed');if(v)axSpeed=v;}catch(e){}
+function stopAxAnim(){if(axAnim){cancelAnimationFrame(axAnim.raf);const k=axAnim.k;axAnim=null;if($('axSt'+k))renderStepUI(k);}}
+const V2={add:(a,b)=>[a[0]+b[0],a[1]+b[1]],sub:(a,b)=>[a[0]-b[0],a[1]-b[1]],mul:(a,s)=>[a[0]*s,a[1]*s],dot:(a,b)=>a[0]*b[0]+a[1]*b[1]};
+function chainCurves(segs){
+  const left=segs.map(s=>[[s.x1,s.y1],[s.x2,s.y2],s.dash]),out=[],near=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<1.5;
+  while(left.length){
+    const f=left.pop(),pl=[f[0],f[1]];let grew=true;
+    while(grew){grew=false;
+      for(let i=0;i<left.length;i++){const s=left[i];
+        if(near(s[0],pl[pl.length-1])){pl.push(s[1]);}else if(near(s[1],pl[pl.length-1])){pl.push(s[0]);}
+        else if(near(s[1],pl[0])){pl.unshift(s[0]);}else if(near(s[0],pl[0])){pl.unshift(s[1]);}else continue;
+        left.splice(i,1);i--;grew=true;}}
+    let L=0;for(let i=1;i<pl.length;i++)L+=Math.hypot(pl[i][0]-pl[i-1][0],pl[i][1]-pl[i-1][1]);
+    out.push({pts:pl,len:L,dash:f[2]});
+  }
+  return out;
+}
+function angLabel(th){const a=th>90?180-th:th,r=Math.round(a*10)/10;return String(r).replace('.',',')+'°'+(th>90.5?' (ulevo)':'');}
+function planAnim(segs,c){
+  const st=[],cur=[];
+  for(const s of segs){const L=Math.hypot(s.x2-s.x1,s.y2-s.y1);if(L<0.5)continue;(L<0.25*c?cur:st).push(s);}
+  const groups=[];
+  for(const s of st){let th=Math.atan2(-(s.y2-s.y1),s.x2-s.x1)*180/Math.PI;th=((th%180)+180)%180;if(th>179)th-=180;
+    let gr=groups.find(g=>Math.abs(g.th-th)<1);if(!gr){gr={th,segs:[]};groups.push(gr);}gr.segs.push(s);}
+  const rank=g=>Math.abs(g.th)<1?0:Math.abs(g.th-90)<1?1:2;
+  groups.sort((a,b)=>rank(a)-rank(b)||b.segs.length-a.segs.length);
+  const plan={groups:[],end:0};let t=0;
+  for(const gr of groups){
+    const th=gr.th,isH=Math.abs(th)<1,isV=Math.abs(th-90)<1,std=[30,45,60,120,135,150].find(a=>Math.abs(th-a)<1);
+    const r=th*Math.PI/180;let u=[Math.cos(r),-Math.sin(r)],w,Cof,tri;
+    if(isH){u=[1,0];w=[0,1];Cof=(A,S)=>[A[0],A[1]+S*0.58];tri='30°/60°';}
+    else if(isV){u=[0,-1];w=[1,0];Cof=(A,S)=>[A[0]+S*0.58,A[1]];tri='30°/60°';}
+    else if(std){w=[1,0];Cof=(A,S)=>[A[0]+u[0]*S,A[1]];tri=(std===45||std===135)?'45°':'30°/60°';}
+    else{if(u[0]<0)u=[-u[0],-u[1]];const n=[-u[1],u[0]];w=[(u[0]+n[0])/Math.SQRT2,(u[1]+n[1])/Math.SQRT2];
+      Cof=(A,S)=>[A[0]+u[0]*S/2+n[0]*S/2,A[1]+u[1]*S/2+n[1]*S/2];tri='45°';}
+    let p=[-w[1],w[0]];if(V2.dot(u,p)<0)p=[-p[0],-p[1]];
+    const up=V2.dot(u,p),pad=0.5*c;
+    const L=gr.segs.map(s=>{let a=[s.x1,s.y1],b=[s.x2,s.y2];if(V2.dot(V2.sub(b,a),u)<0){const q=a;a=b;b=q;}return {a,b,len:Math.hypot(b[0]-a[0],b[1]-a[1]),dash:s.dash,thin:s.thin};});
+    // linije po redu (po udaljenosti), pa podgrupe da trougao ne bude prevelik
+    const perp=[-u[1],u[0]];L.sort((x,y)=>V2.dot(x.a,perp)-V2.dot(y.a,perp)||V2.dot(x.a,u)-V2.dot(y.a,u));
+    const maxLen=Math.max(...L.map(l=>l.len)),S=Math.max(3*c,1.7*maxLen+1.6*pad);
+    const fit=sub=>{const cc=Math.min(...sub.map(l=>V2.dot(l.a,p)))-pad*up;let need=0;for(const l of sub){const si=(cc-V2.dot(l.a,p))/up;need=Math.max(need,l.len-si+pad*0.6);}return need<=S+1e-6?cc:null;};
+    const subs=[];let curS=[];
+    for(const l of L){const tr=curS.concat([l]);if(curS.length&&fit(tr)===null){subs.push(curS);curS=[l];}else curS=tr;}
+    if(curS.length)subs.push(curS);
+    const cap0=' – '+(isH?'vodoravne linije':isV?'uspravne linije':'linije pod '+angLabel(th));
+    const allOffs=[];for(const l of L){const o=V2.dot(l.a,perp);if(!allOffs.some(q=>Math.abs(q-o)<2))allOffs.push(o);}
+    const G={type:'line',u,Cof,S,lines:[],subs:[],t0:t,cap:(allOffs.length>1?'Dva trougla – paralelne linije'+cap0.replace(' – ',': ')+' (trougao '+tri+' klizi po drugom trouglu)':'Trougao '+tri+cap0)};
+    t+=420;let prevA=null;
+    for(const sub of subs){
+      const cc=fit(sub)??(Math.min(...sub.map(l=>V2.dot(l.a,p)))-pad*up);
+      for(const l of sub){const si=(cc-V2.dot(l.a,p))/up;l.A=V2.add(l.a,V2.mul(u,si));}
+      sub.sort((x,y)=>V2.dot(x.A,w)-V2.dot(y.A,w)||V2.dot(x.a,u)-V2.dot(y.a,u));
+      let guide=null;
+      const offs=[];for(const l of sub){const o=V2.dot(l.a,perp);if(!offs.some(q=>Math.abs(q-o)<2))offs.push(o);}
+      if(offs.length>1){let t0=Infinity,t1=-Infinity;for(const l of sub){const C=Cof(l.A,S);for(const q of [l.A,C]){const tq=V2.dot(q,w);t0=Math.min(t0,tq);t1=Math.max(t1,tq);}}
+        const ext=0.15*S;t0-=ext;t1+=ext;const base=sub[0].A,Q=tq=>V2.add(base,V2.mul(w,tq-V2.dot(base,w)));
+        const ga=Q(t0),gb=Q(t1);guide=[ga,gb,V2.sub(ga,V2.mul(p,Math.min((t1-t0)*0.55,S*0.7)))];}
+      const sg={guide,s0:t,s1:0};
+      if(prevA){t+=350;prevA=null;}
+      for(const l of sub){
+        let s0=t,s1=t;if(prevA&&Math.hypot(l.A[0]-prevA[0],l.A[1]-prevA[1])>1){s1=t+480;t=s1;}
+        const dur=Math.max(380,l.len/0.26);
+        G.lines.push(Object.assign(l,{Afrom:prevA||l.A,s0,s1,d0:t,d1:t+dur,sub:sg}));t+=dur+160;prevA=l.A;
+      }
+      sg.s1=t;G.subs.push(sg);
+    }
+    t+=250;G.t1=t;plan.groups.push(G);
+  }
+  const ch=chainCurves(cur);
+  if(ch.length){const G={type:'curve',lines:[],t0:t,cap:'Krive linije (krug, elipsa, luk) – crtaju se šablonom ili slobodnom rukom kroz označene tačke'};t+=300;
+    for(const pl of ch){const dur=Math.max(500,pl.len/0.2);G.lines.push({pl,d0:t,d1:t+dur,dash:pl.dash});t+=dur+150;}
+    G.t1=t+200;t=G.t1;plan.groups.push(G);}
+  plan.end=t;return plan;
+}
+function drawTriShape(g,pts,fill,stroke,alpha){
+  const ct=[(pts[0][0]+pts[1][0]+pts[2][0])/3,(pts[0][1]+pts[1][1]+pts[2][1])/3],inn=pts.map(q=>V2.add(ct,V2.mul(V2.sub(q,ct),0.42)));
+  g.save();g.globalAlpha=alpha;g.beginPath();
+  g.moveTo(pts[0][0],pts[0][1]);g.lineTo(pts[1][0],pts[1][1]);g.lineTo(pts[2][0],pts[2][1]);g.closePath();
+  g.moveTo(inn[0][0],inn[0][1]);g.lineTo(inn[2][0],inn[2][1]);g.lineTo(inn[1][0],inn[1][1]);g.closePath();
+  g.fillStyle=fill;g.fill('evenodd');g.strokeStyle=stroke;g.lineWidth=1.5;g.setLineDash([]);g.stroke();g.restore();
+}
+function drawPencil(g,P){
+  g.save();g.translate(P[0],P[1]);g.rotate(-Math.PI/3);
+  g.fillStyle='#f5c542';g.strokeStyle='#7c5b12';g.lineWidth=1;
+  g.beginPath();g.moveTo(10,-4);g.lineTo(46,-4);g.lineTo(46,4);g.lineTo(10,4);g.closePath();g.fill();g.stroke();
+  g.fillStyle='#f3d9a8';g.beginPath();g.moveTo(0,0);g.lineTo(10,-4);g.lineTo(10,4);g.closePath();g.fill();g.stroke();
+  g.fillStyle='#1f2933';g.beginPath();g.moveTo(0,0);g.lineTo(3.5,-1.4);g.lineTo(3.5,1.4);g.closePath();g.fill();
+  g.restore();
+}
+function renderPlan(g,plan,t,c){
+  const lw=Math.max(1.8,c*0.06),ease=x=>x<0?0:x>1?1:x*x*(3-2*x);
+  g.lineCap='round';
+  const stroke=(a,b,dash,thin)=>{g.strokeStyle='#dc2626';g.lineWidth=thin?1.4:lw;g.setLineDash(dash?[5,4]:[]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.setLineDash([]);};
+  let tip=null,cap=null;
+  for(const G of plan.groups){
+    if(t<G.t0)break;
+    for(const l of G.lines){
+      if(t<=l.d0)continue;const f=Math.min(1,(t-l.d0)/(l.d1-l.d0));
+      if(G.type==='line'){const e=V2.add(l.a,V2.mul(V2.sub(l.b,l.a),f));stroke(l.a,e,l.dash,l.thin);if(f<1)tip=e;}
+      else{let need=l.pl.len*f,pts=l.pl.pts;g.strokeStyle='#dc2626';g.lineWidth=lw;g.setLineDash(l.dash?[5,4]:[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);let last=pts[0];
+        for(let i=1;i<pts.length&&need>0;i++){const d=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
+          if(d<=need){g.lineTo(pts[i][0],pts[i][1]);last=pts[i];need-=d;}else{const q=V2.add(pts[i-1],V2.mul(V2.sub(pts[i],pts[i-1]),need/d));g.lineTo(q[0],q[1]);last=q;need=0;}}
+        g.stroke();g.setLineDash([]);if(f<1)tip=last;}
+    }
+    if(t<G.t1){cap=G.cap;
+      if(G.type==='line'){
+        const al=Math.min(1,(t-G.t0)/350,(G.t1-t)/200);
+        let A=G.lines[0].A;
+        for(const l of G.lines){if(t>=l.s1)A=l.A;else{if(t>l.s0)A=V2.add(l.Afrom,V2.mul(V2.sub(l.A,l.Afrom),ease((t-l.s0)/(l.s1-l.s0))));break;}}
+        const sg=G.subs.find(q=>t>=q.s0&&t<q.s1)||G.subs[G.subs.length-1];if(sg&&sg.guide)drawTriShape(g,sg.guide,'rgba(251,191,36,.30)','#b45309',al);
+        drawTriShape(g,[A,V2.add(A,V2.mul(G.u,G.S)),G.Cof(A,G.S)],'rgba(96,165,250,.28)','#1d4ed8',al);
+      }
+    }
+  }
+  if(tip)drawPencil(g,tip);
+  if(cap){g.save();g.font='800 13px Nunito, Arial, sans-serif';g.textAlign='left';g.textBaseline='middle';
+    const W=g.canvas.width/(g.getTransform().a||1),tw=Math.min(g.measureText(cap).width,W-30);
+    g.fillStyle='rgba(255,255,255,.92)';g.strokeStyle='#e5dccb';g.lineWidth=1;g.beginPath();g.rect(8,8,tw+16,26);g.fill();g.stroke();
+    g.fillStyle='#1e3a8a';g.fillText(cap,16,21,W-30);g.restore();}
+  return t>=plan.end;
+}
+function startAxAnim(k){
+  stopAxAnim();
+  const cv=$('axCv'+k);if(!cv||!curGeo)return;
+  const res=drawAxoTo(cv,axWrapFor(k),curGeo,k,true,axStep[k],true);
+  if(!res||!res.segs||!res.segs.length)return;
+  const buf=document.createElement('canvas');buf.width=cv.width;buf.height=cv.height;buf.getContext('2d').drawImage(cv,0,0);
+  const plan=planAnim(res.segs,res.c),g=cv.getContext('2d');
+  axAnim={k,raf:0,last:performance.now(),t:0};
+  const frame=now=>{if(!axAnim||axAnim.k!==k)return;axAnim.t+=Math.max(0,Math.min(100,now-axAnim.last))*axSpeed;axAnim.last=now;
+    g.setTransform(1,0,0,1,0,0);g.drawImage(buf,0,0);g.setTransform(res.dpr,0,0,res.dpr,0,0);
+    if(renderPlan(g,plan,axAnim.t,res.c)){axAnim=null;renderStepUI(k);return;}
+    axAnim.raf=requestAnimationFrame(frame);};
+  axAnim.raf=requestAnimationFrame(frame);renderStepUI(k);
+}
 function axoParams(key){
   const r=Math.PI/180;
   if(key==='k')return {ex:[1,0],ey:[0.5*Math.cos(45*r),0.5*Math.sin(45*r)],ez:[0,1],grid:'sq'};
@@ -1359,8 +1502,8 @@ function axoView(geo,key){
   const L=lineView(geo,pr,dir,X0-1,Y0-1,X1+1,Y1+1);
   return geo._axo[key]=Object.assign({},P,{vis:L.vis,hid:L.hid,pr});
 }
-function drawAxoTo(cv,wrap,geo,key,shown,step){
-  step=step||0;const NS=step?axSteps(geo):0;
+function drawAxoTo(cv,wrap,geo,key,shown,step,anim){
+  step=step||0;const animSegs=[];const NS=step?axSteps(geo):0;
   const g=cv.getContext('2d'),av=axoView(geo,key),{ex,ey,ez}=av,W=geo.W,D=geo.D,H=geo.H;
   // pomoćne linije iz prednjeg donjeg ugla (kao u udžbeniku)
   const C=av.pr([W,0,0]),unit=v=>{const l=Math.hypot(v[0],v[1]);return [v[0]/l,v[1]/l];};
@@ -1426,6 +1569,7 @@ function drawAxoTo(cv,wrap,geo,key,shown,step){
       const E=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]],hidE=new Set(['2,3','3,0','3,7']);
       g.lineWidth=1.1;g.lineCap='butt';
       for(const [a,b] of E){const hdn=hidE.has(a+','+b);
+        if(anim&&step===2){animSegs.push({x1:Bx[a][0],y1:Bx[a][1],x2:Bx[b][0],y2:Bx[b][1],dash:hdn,thin:true});continue;}
         g.strokeStyle=step>=NS?'#d6cdb8':(hdn?'#a8a29e':'#57534e');g.setLineDash(hdn?[5,4]:[]);
         g.beginPath();g.moveTo(Bx[a][0],Bx[a][1]);g.lineTo(Bx[b][0],Bx[b][1]);g.stroke();}
       g.setLineDash([]);
@@ -1445,7 +1589,8 @@ function drawAxoTo(cv,wrap,geo,key,shown,step){
       g.lineCap='round';
       draw(gone,'#a8a29e',1.3,[4,3]);
       draw(dc.same,'#1f2933',1.3);
-      draw(dc.neu,'#dc2626',Math.max(1.8,c*0.06));
+      if(anim)for(const q of dc.neu)animSegs.push({x1:X(q[0]),y1:Y(q[1]),x2:X(q[2]),y2:Y(q[3])});
+      else draw(dc.neu,'#dc2626',Math.max(1.8,c*0.06));
       // ose i paralelogram za rupe
       const hs=x.t==='hole'?[x.h]:x.t==='holes'?x.hs:[];
       for(const h of hs){
@@ -1461,7 +1606,7 @@ function drawAxoTo(cv,wrap,geo,key,shown,step){
           const cs=[[-r,-r],[r,-r],[r,r],[-r,r]].map(([a,b])=>Q(h.u+a,h.w+b));g.moveTo(cs[0][0],cs[0][1]);for(const q of cs.slice(1))g.lineTo(q[0],q[1]);g.closePath();g.stroke();}
       }
     }
-    if(step<NS)return;
+    if(step<NS)return {segs:animSegs,c,dpr};
   }
   g.strokeStyle='#1f2933';
   if($('axHidden').checked&&av.hid.length){
@@ -1486,7 +1631,9 @@ function drawAxoTo(cv,wrap,geo,key,shown,step){
     }
   }
 }
+function axWrapFor(k){const wrap=$('axWrap'),blk=$('axCv'+k).parentNode;return ($('axRow').checked||wrap.classList.contains('axfs'))?blk:wrap;}
 function drawAxo(){
+  stopAxAnim();
   const wrap=$('axWrap');if(tab!=='s'||!curGeo||curGeo.kind!=='s')return;
   if(!$('axCvk')){
     for(const k of AXO_KEYS){const d=document.createElement('div');d.className='axblock';
@@ -1495,7 +1642,7 @@ function drawAxo(){
   wrap.classList.toggle('axrow',$('axRow').checked);
   let any=false;
   for(const k of AXO_KEYS){const blk=$('axCv'+k).parentNode;blk.style.display=axRev[k]?'':'none';
-    if(axRev[k]){any=true;drawAxoTo($('axCv'+k),($('axRow').checked||wrap.classList.contains('axfs'))?blk:wrap,curGeo,k,true,axStep[k]);renderStepUI(k);}}
+    if(axRev[k]){any=true;drawAxoTo($('axCv'+k),axWrapFor(k),curGeo,k,true,axStep[k]);renderStepUI(k);}}
   let h=$('axNone');if(!h){h=document.createElement('p');h.id='axNone';h.className='note';h.textContent='Klikni na kosu projekciju, dimetriju ili izometriju da se prikaže rešenje.';wrap.appendChild(h);}
   h.style.display=any?'none':'';
 }
