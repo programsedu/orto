@@ -120,7 +120,10 @@ details ul{padding-left:18px;margin:6px 0}
 #taskWrap{overflow:auto}
 #taskCv{display:block;border-radius:10px}
 .axblock h3{font-size:14px;margin:14px 0 6px;font-weight:800}
-.axblock canvas{display:block;border-radius:10px}
+.axblock canvas{display:block;border-radius:10px;max-width:100%}
+#axWrap.axrow{display:flex;gap:10px;align-items:flex-start}
+#axWrap.axrow .axblock{flex:1 1 0;min-width:0}
+#axWrap.axrow #axNone{flex:1 1 100%}
 .steps{margin-top:8px}
 .stepbox{background:#fff7e8;border:1px solid #f3dfb5;border-radius:10px;padding:8px 10px;font-size:13.5px;line-height:1.45}
 .app>*{min-width:0}
@@ -254,6 +257,7 @@ details ul{padding-left:18px;margin:6px 0}
       <label class="chk"><input type="checkbox" id="axGrid" checked> Mreža</label>
       <label class="chk"><input type="checkbox" id="axAxes" checked> Pomoćne linije i uglovi</label>
       <label class="chk"><input type="checkbox" id="axDims"> Kote (mm)</label>
+      <label class="chk"><input type="checkbox" id="axRow"> Sve u jednom redu</label>
     </div>
     <div id="axWrap"></div>
     <p class="note"><b>Kosa projekcija:</b> x i z bez skraćenja, osa y pod 45° skraćena na polovinu (1:2). <b>Dimetrija:</b> osa x pod 7° bez skraćenja, osa y pod 42° skraćena na polovinu, z uspravno. <b>Izometrija:</b> ose x i y pod 30°, sve tri bez skraćenja. Jedan kvadratić (jedinica mreže) je jedna jedinica mere predmeta; na kotama je to 10 mm. <b>Razmak</b> prikazuje/sakriva rešenje, <b>← →</b> menjaju zadatak.</p>
@@ -1354,7 +1358,7 @@ function drawAxoTo(cv,wrap,geo,key,shown,step){
   if(showDims)for(const d of dimSet(geo)){if(d.hole)continue;const q=dimPts(d);for(const p of [q.ea1,q.eb1,q.T])pts.push(av.pr(p));}
   for(const q of pts){X0=Math.min(X0,q[0]);X1=Math.max(X1,q[0]);Y0=Math.min(Y0,q[1]);Y1=Math.max(Y1,q[1]);}
   const m=0.8,spanU=X1-X0+2*m,spanV=Y1-Y0+2*m;
-  let c=Math.floor((wrap.clientWidth||400)/spanU);c=Math.max(14,Math.min(44,c));
+  const rowM=$('axRow').checked;let c=Math.floor((wrap.clientWidth||400)/spanU);c=Math.max(rowM?5:14,Math.min(44,c));
   const wpx=Math.ceil(spanU*c),hpx=Math.ceil(spanV*c),dpr=Math.min(window.devicePixelRatio||1,2);
   cv.width=wpx*dpr;cv.height=hpx*dpr;cv.style.width=wpx+'px';cv.style.height=hpx+'px';
   g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#fffdf8';g.fillRect(0,0,wpx,hpx);
@@ -1467,9 +1471,10 @@ function drawAxo(){
     for(const k of AXO_KEYS){const d=document.createElement('div');d.className='axblock';
       d.innerHTML='<h3>'+AXO_NAMES[k]+'</h3><canvas id="axCv'+k+'"></canvas><div class="steps" id="axSt'+k+'"></div>';wrap.appendChild(d);}
   }
+  wrap.classList.toggle('axrow',$('axRow').checked);
   let any=false;
   for(const k of AXO_KEYS){const blk=$('axCv'+k).parentNode;blk.style.display=axRev[k]?'':'none';
-    if(axRev[k]){any=true;drawAxoTo($('axCv'+k),wrap,curGeo,k,true,axStep[k]);renderStepUI(k);}}
+    if(axRev[k]){any=true;drawAxoTo($('axCv'+k),$('axRow').checked?blk:wrap,curGeo,k,true,axStep[k]);renderStepUI(k);}}
   let h=$('axNone');if(!h){h=document.createElement('p');h.id='axNone';h.className='note';h.textContent='Klikni na kosu projekciju, dimetriju ili izometriju da se prikaže rešenje.';wrap.appendChild(h);}
   h.style.display=any?'none':'';
 }
@@ -1479,6 +1484,8 @@ for(const k of AXO_KEYS)$('ax'+k.toUpperCase()).onclick=()=>{axRev[k]=!axRev[k];
 $('axShowAll').onclick=()=>setAxAll(true);
 $('axHideAll').onclick=()=>setAxAll(false);
 ['axHidden','axGrid','axAxes','axDims'].forEach(id=>$(id).onchange=drawAxo);
+try{$('axRow').checked=localStorage.getItem('orto-axrow')==='1';}catch(e){}
+$('axRow').onchange=()=>{try{localStorage.setItem('orto-axrow',$('axRow').checked?'1':'0');}catch(e){}drawAxo();};
 new ResizeObserver(()=>{if(tab==='s')drawSolution();}).observe($('axWrap'));
 new ResizeObserver(()=>{if(tab==='s')drawTask();}).observe($('taskWrap'));
 function updatePanels(){
