@@ -127,9 +127,17 @@ details ul{padding-left:18px;margin:6px 0}
 .steps{margin-top:8px}
 .stepbox{background:#fff7e8;border:1px solid #f3dfb5;border-radius:10px;padding:8px 10px;font-size:13.5px;line-height:1.45}
 .app>*{min-width:0}
+.app.noside{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+.app.noside>.side{display:none}
+.sidehead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.hidebtn{border:1px solid #e5dccb;background:#fff;border-radius:10px;padding:4px 9px;font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:#57534e;white-space:nowrap}
+.hidebtn:hover{background:#f6f1e7}
+#menuBtn{display:none;position:fixed;left:10px;top:10px;z-index:50;box-shadow:0 2px 8px rgba(0,0,0,.12);padding:7px 12px}
+.app.noside~#menuBtn{display:block}
+.app.noside #stage .stagehead{padding-left:92px}
 #view3d{width:100%}
 @media (max-width:1100px){
-  .app{grid-template-columns:minmax(0,1fr)}
+  .app,.app.noside{grid-template-columns:minmax(0,1fr)}
   .side{position:static;max-height:none}
   .list{flex-direction:row;overflow-x:auto;padding-bottom:4px}
   .item{flex:0 0 auto}
@@ -147,8 +155,9 @@ details ul{padding-left:18px;margin:6px 0}
 <div class="app">
   <!-- Sidebar -->
   <aside class="card side">
-    <h1>Ortogonalna projekcija</h1>
-    <p class="sub">Izaberi predmet za zadatak</p>
+    <div class="sidehead"><div><h1>Ortogonalna projekcija</h1>
+    <p class="sub">Izaberi predmet za zadatak</p></div>
+    <button class="hidebtn" id="hideSide" title="Sakrij meni" aria-label="Sakrij meni">«</button></div>
     <div class="tabs"><button id="tabV" class="on">Kockice</button><button id="tabS">Aksonometrija</button></div>
     <div class="list" id="list"></div>
     <div class="sidebtns">
@@ -352,6 +361,7 @@ details ul{padding-left:18px;margin:6px 0}
   </div>
 </div>
 
+<button class="hidebtn" id="menuBtn" title="Prikaži meni">☰ Meni</button>
 <script>
 (function(){
 const $ = id => document.getElementById(id);
@@ -1842,6 +1852,11 @@ $('sedSave').onclick=()=>{
 $('newBtn').onclick=()=>tab==='v'?openEditor(null):openSolidEditor(null);
 $('editBtn').onclick=()=>{const t=tasks[cur];t.kind==='s'?openSolidEditor(t):openEditor(t);};
 
+/* ---------- sakrivanje menija ---------- */
+function setSide(hidden){document.querySelector('.app').classList.toggle('noside',hidden);try{localStorage.setItem('orto-noside',hidden?'1':'0');}catch(e){}}
+$('hideSide').onclick=()=>setSide(true);
+$('menuBtn').onclick=()=>setSide(false);
+try{if(localStorage.getItem('orto-noside')==='1')setSide(true);}catch(e){}
 /* ---------- start ---------- */
 tasks=taskList();
 select(curIdx[tab]);
