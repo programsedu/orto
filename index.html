@@ -132,6 +132,8 @@ details ul{padding-left:18px;margin:6px 0}
 #axWrap.axrow .axblock{flex:1 1 0;min-width:0}
 #axWrap.axrow #axNone{flex:1 1 100%}
 .steps{margin-top:8px}
+.animctl{margin-top:6px;align-items:center;gap:6px}
+.animctl input[type=range]{flex:1;min-width:120px;accent-color:#5b4bd6}
 .stepbox{background:#fff7e8;border:1px solid #f3dfb5;border-radius:10px;padding:8px 10px;font-size:13.5px;line-height:1.45}
 .app>*{min-width:0}
 .app.noside{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
@@ -1323,12 +1325,17 @@ function renderStepUI(k){
   else el.innerHTML='<div class="stepbox"><b>Korak '+n+' od '+N+': '+esc(stepTitle(k,n,curGeo))+'.</b> '+esc(stepText(k,n,curGeo))+'</div>'+
     '<div class="row" style="margin-top:6px"><button class="btn small" data-a="prev"'+(n<=1?' disabled':'')+'>◀ Prethodni</button>'+
     '<button class="btn small" data-a="next"'+(n>=N?' disabled':'')+'>Sledeći ▶</button><button class="btn small" data-a="end">Gotov crtež</button>'+
-    (n>=2&&n<N?((axAnim&&axAnim.k===k)?'<button class="btn small primary" data-a="stop">■ Zaustavi</button>':'<button class="btn small primary" data-a="anim">🎬 Animacija</button>')+
-      '<select class="btn small" data-a="speed" title="Brzina animacije">'+[[0.5,'Sporo'],[1,'Normalno'],[2,'Brzo']].map(([v,t])=>'<option value="'+v+'"'+(axSpeed==v?' selected':'')+'>'+t+'</option>').join('')+'</select>':'')+'</div>';
+    (n>=2&&n<N?((axAnim&&axAnim.k===k)?'<button class="btn small" data-a="stop">✕ Zatvori animaciju</button>':'<button class="btn small primary" data-a="anim">🎬 Animacija</button>')+
+      '<select class="btn small" data-a="speed" title="Brzina animacije">'+[[0.5,'Sporo'],[1,'Normalno'],[2,'Brzo']].map(([v,t])=>'<option value="'+v+'"'+(axSpeed==v?' selected':'')+'>'+t+'</option>').join('')+'</select>':'')+'</div>'+
+    ((axAnim&&axAnim.k===k)?'<div class="row animctl"><button class="btn small primary" data-a="play">'+(axAnim.playing?'⏸ Pauza':'▶ Pusti')+'</button><button class="btn small" data-a="back" title="Nazad 2 sekunde">⏪</button><input type="range" id="axSl'+k+'" min="0" max="1000" value="'+Math.round(axAnim.t/axAnim.plan.end*1000)+'"><button class="btn small" data-a="fwd" title="Napred 2 sekunde">⏩</button></div>':'');
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>{const a=b.dataset.a;
     if(a==='anim'){startAxAnim(k);return;}
     if(a==='stop'){stopAxAnim();drawAxo();return;}
+    if(a==='play'){axAnimPlay(!axAnim.playing);return;}
+    if(a==='back'||a==='fwd'){axAnim.t=Math.max(0,Math.min(axAnim.plan.end,axAnim.t+(a==='back'?-2000:2000)));axAnimDraw();return;}
     axStep[k]=a==='start'?1:a==='prev'?Math.max(1,n-1):a==='next'?Math.min(N,n+1):0;drawAxo();});
+  const sl=el.querySelector('input[type=range]');
+  if(sl)sl.oninput=()=>{if(!axAnim)return;if(axAnim.playing){axAnim.playing=false;cancelAnimationFrame(axAnim.raf);const b=el.querySelector('[data-a=play]');if(b)b.textContent='▶ Pusti';}axAnim.t=sl.value/1000*axAnim.plan.end;axAnimDraw();};
   const sp=el.querySelector('select');if(sp)sp.onchange=()=>{axSpeed=+sp.value;try{localStorage.setItem('orto-axspeed',sp.value);}catch(e){}};
 }
 // delovi segmenata iz A koji (ne) leže na segmentima iz B
@@ -1376,7 +1383,7 @@ function planAnim(segs,c,refs){
     let gr=groups.find(g=>Math.abs(g.th-th)<1);if(!gr){gr={th,segs:[]};groups.push(gr);}gr.segs.push(s);}
   const rank=g=>Math.abs(g.th)<1?0:Math.abs(g.th-90)<1?1:2;
   groups.sort((a,b)=>rank(a)-rank(b)||b.segs.length-a.segs.length);
-  const plan={groups:[],end:0};let t=0;
+  const plan={groups:[],end:0},allLines=[];let t=0;
   for(const gr of groups){
     const th=gr.th,isH=Math.abs(th)<1,isV=Math.abs(th-90)<1,std=[30,45,60,120,135,150].find(a=>Math.abs(th-a)<1);
     const r=th*Math.PI/180;let u=[Math.cos(r),-Math.sin(r)],w,Cof,tri;
@@ -1418,33 +1425,66 @@ function planAnim(segs,c,refs){
     const refName=RL?(ref.vert?'osnovnu vodoravnu liniju':ref.base?'osnovnu vodoravnu liniju (osu)':'osnovnu polupravu pod '+angLabel(th)):'';
     const G={type:'line',u,Cof,S,lines:[],subs:[],t0:t,capRef:RL?(ref.vert?'Uspravne linije: trougao 30°/60° stoji na drugom trouglu postavljenom uz osnovnu vodoravnu liniju':'Postavi trougao '+tri+' uz '+refName+', a drugi trougao prisloni uz njega'):null,
       cap:RL?(ref.vert?'Uspravne linije: trougao klizi po drugom trouglu duž osnovne linije':'Sve linije paralelne sa '+refName.replace('osnovnu polupravu','osnovnom polupravom').replace('osnovnu vodoravnu liniju','osnovnom vodoravnom linijom')+': trougao '+tri+' klizi po drugom trouglu'):(allOffs.length>1?'Dva trougla – paralelne linije'+cap0.replace(' – ',': ')+' (trougao '+tri+' klizi po drugom trouglu)':'Trougao '+tri+cap0)};
-    t+=420;let prevA=null;
     for(let si0=0;si0<subs.length;si0++){const sub=subs[si0];
       const cc=ccs[si0]??fit(sub)??(Math.min(...sub.map(l=>V2.dot(l.a,p)))-pad*up);
       for(const l of sub){const si=(cc-V2.dot(l.a,p))/up;l.A=V2.add(l.a,V2.mul(u,si));}
-      if(RL){const t0r=V2.dot(RL.A,w);sub.sort((x,y)=>(x.ref?-1:y.ref?1:0)||Math.abs(V2.dot(x.A,w)-t0r)-Math.abs(V2.dot(y.A,w)-t0r)||V2.dot(x.a,u)-V2.dot(y.a,u));}
-      else sub.sort((x,y)=>V2.dot(x.A,w)-V2.dot(y.A,w)||V2.dot(x.a,u)-V2.dot(y.a,u));
       let guide=null;
       const offs=[];for(const l of sub){const o=V2.dot(l.a,perp);if(!offs.some(q=>Math.abs(q-o)<2))offs.push(o);}
-      if(offs.length>1){let t0=Infinity,t1=-Infinity;for(const l of sub){const C=Cof(l.A,S);for(const q of [l.A,C]){const tq=V2.dot(q,w);t0=Math.min(t0,tq);t1=Math.max(t1,tq);}}
+      if(offs.length>1||RL){let t0=Infinity,t1=-Infinity;for(const l of sub){const C=Cof(l.A,S);for(const q of [l.A,C]){const tq=V2.dot(q,w);t0=Math.min(t0,tq);t1=Math.max(t1,tq);}}
         const ext=0.15*S;t0-=ext;t1+=ext;const base=sub[0].A,Q=tq=>V2.add(base,V2.mul(w,tq-V2.dot(base,w)));
         const ga=Q(t0),gb=Q(t1);guide=[ga,gb,V2.sub(ga,V2.mul(p,Math.min((t1-t0)*0.55,S*0.7)))];}
-      const sg={guide,s0:t,s1:0};
-      if(prevA){t+=350;prevA=null;}
-      for(const l of sub){
-        let s0=t,s1=t;if(prevA&&Math.hypot(l.A[0]-prevA[0],l.A[1]-prevA[1])>1){s1=t+480;t=s1;}
-        if(l.ref){G.lines.push(Object.assign(l,{Afrom:l.A,s0,s1,d0:t,d1:t,sub:sg,r0:t,r1:t+1300}));G.refEnd=t+1300;t+=1300;prevA=l.A;continue;}
-        const dur=Math.max(380,l.len/0.26);
-        G.lines.push(Object.assign(l,{Afrom:prevA||l.A,s0,s1,d0:t,d1:t+dur,sub:sg}));t+=dur+160;prevA=l.A;
-      }
-      sg.s1=t;G.subs.push(sg);
+      for(const l of sub){l.guide=guide;l.G=G;}
     }
-    t+=250;G.t1=t;plan.groups.push(G);
+    G.RL=RL;G.used=false;G.lastA=null;
+    for(const l of L)allLines.push(l);
+    plan.groups.push(G);
   }
+  // redosled: povezano, naizmenično po pravcima (nasumično), linija počinje u već poznatoj tački
+  const near=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<2;
+  const onSeg=(P,s0,s1)=>{const d=V2.sub(s1,s0),L2=V2.dot(d,d);if(L2<1e-6)return near(P,s0);let tt=V2.dot(V2.sub(P,s0),d)/L2;if(tt<-0.01||tt>1.01)return false;return Math.hypot(...V2.sub(P,V2.add(s0,V2.mul(d,tt))))<1.6;};
+  const start0=refs&&refs.length?refs[0].P:[0,0];
+  const known=[start0],drawn=[],order=[];
+  const isKnown=P=>known.some(q=>near(P,q))||drawn.some(d=>onSeg(P,d.p0,d.p1));
+  const left=allLines.slice();let prevG=null;
+  while(left.length){
+    let cand=[];
+    for(const l of left){const ka=isKnown(l.a),kb=isKnown(l.b);if(ka||kb)cand.push({l,from:ka?(kb&&Math.random()<0.5?'b':'a'):'b'});}
+    if(!cand.length){let best=null,bd=Infinity;for(const l of left)for(const e of ['a','b']){const P=l[e];let d=Math.min(...known.map(q=>Math.hypot(P[0]-q[0],P[1]-q[1])));if(d<bd){bd=d;best={l,from:e};}}cand=[best];}
+    let pool=cand.filter(c=>c.l.G!==prevG);if(!pool.length)pool=cand;
+    // nasumično među pravcima, pa najkraća udaljenost unutar pravca
+    const gs=[...new Set(pool.map(c=>c.l.G))],gpick=gs[Math.floor(Math.random()*gs.length)];
+    pool=pool.filter(c=>c.l.G===gpick);
+    const pick=pool[Math.floor(Math.random()*pool.length)];
+    const l=pick.l;l.p0=pick.from==='a'?l.a:l.b;l.p1=pick.from==='a'?l.b:l.a;
+    l.knownEnd=isKnown(l.p1);
+    left.splice(left.indexOf(l),1);order.push(l);drawn.push(l);known.push(l.p0,l.p1);prevG=l.G;
+  }
+  // vremenski tok
+  const ev=[];let prevTool=null;
+  for(const l of order){
+    const G=l.G;
+    if(prevTool!==G){
+      if(!G.used&&G.RL){const e={G,A0:G.RL.A,A1:G.RL.A,t0:t,t1:t+1500,ref:true,guide:l.guide,cap:G.capRef};ev.push(e);t+=1500;G.lastA=G.RL.A;}
+      else{const A=G.lastA||l.A;ev.push({G,A0:A,A1:A,t0:t,t1:t+400,guide:l.guide,cap:G.cap,fade:true});t+=400;G.lastA=A;}
+      G.used=true;prevTool=G;
+    }
+    const dist=Math.hypot(l.A[0]-G.lastA[0],l.A[1]-G.lastA[1]);
+    if(dist>1){ev.push({G,A0:G.lastA,A1:l.A,t0:t,t1:t+Math.min(900,350+dist*1.5),guide:l.guide,cap:G.cap,slide:true});t+=Math.min(900,350+dist*1.5);}
+    const ext=l.knownEnd?0:1.3*c,full=l.len+ext,dur=Math.max(380,full/0.26);
+    l.ext=ext;l.d0=t;l.d1=t+dur;l.conf=l.knownEnd?l.d1:Infinity;
+    ev.push({G,A0:l.A,A1:l.A,t0:t,t1:t+dur+160,guide:l.guide,cap:G.cap});t+=dur+160;G.lastA=l.A;
+  }
+  // potvrda kraja: kad kasnija linija drugog pravca prođe kroz kraj
+  for(let i=0;i<order.length;i++){const l=order[i];if(l.knownEnd)continue;
+    for(let j=i+1;j<order.length;j++){const m=order[j];if(m.G===l.G)continue;
+      if(onSeg(l.p1,m.p0,m.p1)){const d=V2.dot(V2.sub(l.p1,m.p0),V2.sub(m.p1,m.p0))/Math.max(1e-6,m.len*(m.len+m.ext));l.conf=m.d0+(m.d1-m.d0)*Math.min(1,Math.max(0,d));break;}}}
+  plan.ev=ev;plan.lines=order;
+
   const ch=chainCurves(cur);
-  if(ch.length){const G={type:'curve',lines:[],t0:t,cap:'Krive linije (krug, elipsa, luk) – crtaju se šablonom ili slobodnom rukom kroz označene tačke'};t+=300;
-    for(const pl of ch){const dur=Math.max(500,pl.len/0.2);G.lines.push({pl,d0:t,d1:t+dur,dash:pl.dash});t+=dur+150;}
-    G.t1=t+200;t=G.t1;plan.groups.push(G);}
+  plan.curves=[];
+  if(ch.length){const cap='Krive linije (krug, elipsa, luk) – crtaju se šablonom ili slobodnom rukom kroz označene tačke';plan.ev.push({cap,t0:t,t1:t+300,curve:true});t+=300;
+    for(const pl of ch){const dur=Math.max(500,pl.len/0.2);plan.curves.push({pl,d0:t,d1:t+dur,dash:pl.dash});plan.ev.push({cap,t0:t,t1:t+dur+150,curve:true});t+=dur+150;}
+    t+=200;}
   plan.end=t;return plan;
 }
 function drawTriShape(g,pts,fill,stroke,alpha){
@@ -1465,49 +1505,62 @@ function drawPencil(g,P){
 function renderPlan(g,plan,t,c){
   const lw=Math.max(1.8,c*0.06),ease=x=>x<0?0:x>1?1:x*x*(3-2*x);
   g.lineCap='round';
-  const stroke=(a,b,dash,thin)=>{g.strokeStyle='#dc2626';g.lineWidth=thin?1.4:lw;g.setLineDash(dash?[5,4]:[]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.setLineDash([]);};
-  let tip=null,cap=null;
-  for(const G of plan.groups){
-    if(t<G.t0)break;
-    for(const l of G.lines){
-      if(l.ref){if(l.hl&&t>=l.r0&&t<G.t1){g.save();g.strokeStyle='#16a34a';g.lineWidth=3.2;g.globalAlpha=t<l.r1?1:0.45;g.beginPath();g.moveTo(l.a[0],l.a[1]);g.lineTo(l.b[0],l.b[1]);g.stroke();g.restore();}continue;}
-      if(t<=l.d0)continue;const f=Math.min(1,(t-l.d0)/(l.d1-l.d0));
-      if(G.type==='line'){const e=V2.add(l.a,V2.mul(V2.sub(l.b,l.a),f));stroke(l.a,e,l.dash,l.thin);if(f<1)tip=e;}
-      else{let need=l.pl.len*f,pts=l.pl.pts;g.strokeStyle='#dc2626';g.lineWidth=lw;g.setLineDash(l.dash?[5,4]:[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);let last=pts[0];
-        for(let i=1;i<pts.length&&need>0;i++){const d=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
-          if(d<=need){g.lineTo(pts[i][0],pts[i][1]);last=pts[i];need-=d;}else{const q=V2.add(pts[i-1],V2.mul(V2.sub(pts[i],pts[i-1]),need/d));g.lineTo(q[0],q[1]);last=q;need=0;}}
-        g.stroke();g.setLineDash([]);if(f<1)tip=last;}
-    }
-    if(t<G.t1){cap=(G.capRef&&t<G.refEnd)?G.capRef:G.cap;
-      if(G.type==='line'){
-        const al=Math.min(1,(t-G.t0)/350,(G.t1-t)/200);
-        let A=G.lines[0].A;
-        for(const l of G.lines){if(t>=l.s1)A=l.A;else{if(t>l.s0)A=V2.add(l.Afrom,V2.mul(V2.sub(l.A,l.Afrom),ease((t-l.s0)/(l.s1-l.s0))));break;}}
-        const sg=G.subs.find(q=>t>=q.s0&&t<q.s1)||G.subs[G.subs.length-1];if(sg&&sg.guide)drawTriShape(g,sg.guide,'rgba(251,191,36,.30)','#b45309',al);
-        drawTriShape(g,[A,V2.add(A,V2.mul(G.u,G.S)),G.Cof(A,G.S)],'rgba(96,165,250,.28)','#1d4ed8',al);
-      }
-    }
+  const line=(a,b,col,w,dash)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.setLineDash([]);};
+  let tip=null;
+  const e=plan.ev.find(x=>t>=x.t0&&t<x.t1);
+  // osnovna poluprava zasvetli
+  if(e&&e.ref&&e.G.RL.hl)line(e.G.RL.a,e.G.RL.b,'#16a34a',3.4);
+  for(const l of plan.lines){
+    if(t<=l.d0)continue;
+    const f=Math.min(1,(t-l.d0)/(l.d1-l.d0)),dir=V2.sub(l.p1,l.p0),L=l.len||1,reach=(l.len+l.ext)*f;
+    const endP=V2.add(l.p0,V2.mul(dir,reach/L));
+    if(t>=l.conf){line(l.p0,l.p1,'#dc2626',l.thin?1.4:lw,l.dash?[5,4]:null);
+      if(t<l.conf+700&&!l.knownEnd){g.save();g.fillStyle='#16a34a';g.globalAlpha=1-(t-l.conf)/700;g.beginPath();g.arc(l.p1[0],l.p1[1],5,0,7);g.fill();g.restore();}}
+    else if(l.knownEnd)line(l.p0,endP,'#dc2626',l.thin?1.4:lw,l.dash?[5,4]:null);
+    else line(l.p0,endP,'#64748b',1.3);
+    if(f<1)tip=endP;
+  }
+  for(const q of plan.curves){
+    if(t<=q.d0)continue;const f=Math.min(1,(t-q.d0)/(q.d1-q.d0));
+    let need=q.pl.len*f,pts=q.pl.pts;g.strokeStyle='#dc2626';g.lineWidth=lw;g.setLineDash(q.dash?[5,4]:[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);let last=pts[0];
+    for(let i=1;i<pts.length&&need>0;i++){const d=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
+      if(d<=need){g.lineTo(pts[i][0],pts[i][1]);last=pts[i];need-=d;}else{const r=V2.add(pts[i-1],V2.mul(V2.sub(pts[i],pts[i-1]),need/d));g.lineTo(r[0],r[1]);last=r;need=0;}}
+    g.stroke();g.setLineDash([]);if(f<1)tip=last;
+  }
+  if(e&&e.G){
+    const al=e.fade?Math.min(1,(t-e.t0)/300):1,k=e.slide?ease((t-e.t0)/(e.t1-e.t0)):0,A=V2.add(e.A0,V2.mul(V2.sub(e.A1,e.A0),k)),G=e.G;
+    if(e.guide)drawTriShape(g,e.guide,'rgba(251,191,36,.30)','#b45309',al);
+    drawTriShape(g,[A,V2.add(A,V2.mul(G.u,G.S)),G.Cof(A,G.S)],'rgba(96,165,250,.28)','#1d4ed8',al);
   }
   if(tip)drawPencil(g,tip);
+  const cap=e?e.cap:null;
   if(cap){g.save();g.font='800 13px Nunito, Arial, sans-serif';g.textAlign='left';g.textBaseline='middle';
     const W=g.canvas.width/(g.getTransform().a||1),tw=Math.min(g.measureText(cap).width,W-30);
     g.fillStyle='rgba(255,255,255,.92)';g.strokeStyle='#e5dccb';g.lineWidth=1;g.beginPath();g.rect(8,8,tw+16,26);g.fill();g.stroke();
     g.fillStyle='#1e3a8a';g.fillText(cap,16,21,W-30);g.restore();}
   return t>=plan.end;
 }
+function axAnimDraw(){
+  const A=axAnim;if(!A)return;const g=A.cv.getContext('2d');
+  g.setTransform(1,0,0,1,0,0);g.drawImage(A.buf,0,0);g.setTransform(A.res.dpr,0,0,A.res.dpr,0,0);
+  renderPlan(g,A.plan,A.t,A.res.c);
+  const sl=$('axSl'+A.k);if(sl)sl.value=Math.round(A.t/A.plan.end*1000);
+}
+function axAnimLoop(now){
+  const A=axAnim;if(!A)return;
+  if(A.playing){A.t+=Math.max(0,Math.min(100,now-A.last))*axSpeed;if(A.t>=A.plan.end){A.t=A.plan.end;A.playing=false;renderStepUI(A.k);}}
+  A.last=now;axAnimDraw();
+  if(A.playing)A.raf=requestAnimationFrame(axAnimLoop);
+}
+function axAnimPlay(on){const A=axAnim;if(!A)return;if(on&&A.t>=A.plan.end)A.t=0;A.playing=on;A.last=performance.now();cancelAnimationFrame(A.raf);if(on)A.raf=requestAnimationFrame(axAnimLoop);renderStepUI(A.k);}
 function startAxAnim(k){
   stopAxAnim();
   const cv=$('axCv'+k);if(!cv||!curGeo)return;
   const res=drawAxoTo(cv,axWrapFor(k),curGeo,k,true,axStep[k],true);
   if(!res||!res.segs||!res.segs.length)return;
   const buf=document.createElement('canvas');buf.width=cv.width;buf.height=cv.height;buf.getContext('2d').drawImage(cv,0,0);
-  const plan=planAnim(res.segs,res.c,res.refs),g=cv.getContext('2d');
-  axAnim={k,raf:0,last:performance.now(),t:0};
-  const frame=now=>{if(!axAnim||axAnim.k!==k)return;axAnim.t+=Math.max(0,Math.min(100,now-axAnim.last))*axSpeed;axAnim.last=now;
-    g.setTransform(1,0,0,1,0,0);g.drawImage(buf,0,0);g.setTransform(res.dpr,0,0,res.dpr,0,0);
-    if(renderPlan(g,plan,axAnim.t,res.c)){axAnim=null;renderStepUI(k);return;}
-    axAnim.raf=requestAnimationFrame(frame);};
-  axAnim.raf=requestAnimationFrame(frame);renderStepUI(k);
+  axAnim={k,cv,buf,res,plan:planAnim(res.segs,res.c,res.refs),t:0,playing:false,raf:0,last:0};
+  axAnimPlay(true);
 }
 function axoParams(key){
   const r=Math.PI/180;
@@ -1688,7 +1741,7 @@ $('axHideAll').onclick=()=>setAxAll(false);
 ['axHidden','axGrid','axAxes','axDims'].forEach(id=>$(id).onchange=drawAxo);
 try{$('axRow').checked=localStorage.getItem('orto-axrow')==='1';}catch(e){}
 $('axRow').onchange=()=>{try{localStorage.setItem('orto-axrow',$('axRow').checked?'1':'0');}catch(e){}drawAxo();};
-new ResizeObserver(()=>{if(tab==='s')drawSolution();}).observe($('axWrap'));
+let axWrapW=0;new ResizeObserver(()=>{const w=$('axWrap').clientWidth;if(w===axWrapW)return;axWrapW=w;if(axAnim)return;if(tab==='s')drawSolution();}).observe($('axWrap'));
 new ResizeObserver(()=>{if(tab==='s')drawTask();}).observe($('taskWrap'));
 function updatePanels(){
   const e=editing(),s=tab==='s';
@@ -1713,7 +1766,7 @@ $('revB').onclick=()=>{revealed.b=!revealed.b;updateRevealButtons();drawSolution
 $('showAll').onclick=()=>setReveal(true);
 $('hideAll').onclick=()=>setReveal(false);
 ['optHidden','optGrid','optFill','optAxes','optSpone'].forEach(id=>$(id).onchange=drawSolution);
-new ResizeObserver(()=>drawSolution()).observe($('solWrap'));
+new ResizeObserver(()=>{if(axAnim)return;drawSolution();}).observe($('solWrap'));
 
 /* ---------- list / selection ---------- */
 const editing=()=>!!(ed||sed);
