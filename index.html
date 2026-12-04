@@ -119,7 +119,12 @@ details ul{padding-left:18px;margin:6px 0}
 #stage:not(.ortho) #taskWrap{display:none}
 #taskWrap{overflow:auto}
 #taskCv{display:block;border-radius:10px}
-.axblock h3{font-size:14px;margin:14px 0 6px;font-weight:800}
+.axblock h3{font-size:14px;margin:14px 0 6px;font-weight:800;display:flex;align-items:center;gap:8px}
+.axblock h3 .fsbtn{margin-left:auto;font-size:12px;padding:3px 8px}
+.axblock.axfs{position:fixed;inset:0;z-index:200;background:#fffdf8;overflow:auto;padding:12px 16px;margin:0}
+.axblock.axfs h3{font-size:20px;margin:0 0 8px}
+.axblock.axfs canvas{margin:0 auto;max-width:none}
+.axblock.axfs .steps{max-width:900px;margin:8px auto 0}
 .axblock canvas{display:block;border-radius:10px;max-width:100%}
 #axWrap.axrow{display:flex;gap:10px;align-items:flex-start}
 #axWrap.axrow .axblock{flex:1 1 0;min-width:0}
@@ -1368,7 +1373,10 @@ function drawAxoTo(cv,wrap,geo,key,shown,step){
   if(showDims)for(const d of dimSet(geo)){if(d.hole)continue;const q=dimPts(d);for(const p of [q.ea1,q.eb1,q.T])pts.push(av.pr(p));}
   for(const q of pts){X0=Math.min(X0,q[0]);X1=Math.max(X1,q[0]);Y0=Math.min(Y0,q[1]);Y1=Math.max(Y1,q[1]);}
   const m=0.8,spanU=X1-X0+2*m,spanV=Y1-Y0+2*m;
-  const rowM=$('axRow').checked;let c=Math.floor((wrap.clientWidth||400)/spanU);c=Math.max(rowM?5:14,Math.min(44,c));
+  const rowM=$('axRow').checked,fs=cv.parentNode.classList.contains('axfs');let c;
+  if(fs){const bl=cv.parentNode,st=bl.querySelector('.steps'),reserve=(bl.querySelector('h3').offsetHeight||30)+(st?st.offsetHeight:0)+40;
+    c=Math.floor(Math.min((bl.clientWidth-32)/spanU,(window.innerHeight-reserve)/spanV));c=Math.max(8,Math.min(200,c));}
+  else{c=Math.floor((wrap.clientWidth||400)/spanU);c=Math.max(rowM?5:14,Math.min(44,c));}
   const wpx=Math.ceil(spanU*c),hpx=Math.ceil(spanV*c),dpr=Math.min(window.devicePixelRatio||1,2);
   cv.width=wpx*dpr;cv.height=hpx*dpr;cv.style.width=wpx+'px';cv.style.height=hpx+'px';
   g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#fffdf8';g.fillRect(0,0,wpx,hpx);
@@ -1479,7 +1487,7 @@ function drawAxo(){
   const wrap=$('axWrap');if(tab!=='s'||!curGeo||curGeo.kind!=='s')return;
   if(!wrap.children.length){
     for(const k of AXO_KEYS){const d=document.createElement('div');d.className='axblock';
-      d.innerHTML='<h3>'+AXO_NAMES[k]+'</h3><canvas id="axCv'+k+'"></canvas><div class="steps" id="axSt'+k+'"></div>';wrap.appendChild(d);}
+      d.innerHTML='<h3>'+AXO_NAMES[k]+'<button class="btn small fsbtn" data-k="'+k+'">⛶ Ceo ekran</button></h3><canvas id="axCv'+k+'"></canvas><div class="steps" id="axSt'+k+'"></div>';wrap.appendChild(d);d.querySelector('.fsbtn').onclick=()=>toggleAxFs(d);}
   }
   wrap.classList.toggle('axrow',$('axRow').checked);
   let any=false;
@@ -1488,6 +1496,16 @@ function drawAxo(){
   let h=$('axNone');if(!h){h=document.createElement('p');h.id='axNone';h.className='note';h.textContent='Klikni na kosu projekciju, dimetriju ili izometriju da se prikaže rešenje.';wrap.appendChild(h);}
   h.style.display=any?'none':'';
 }
+function toggleAxFs(d){
+  const on=!d.classList.contains('axfs');
+  document.querySelectorAll('.axblock.axfs').forEach(x=>{x.classList.remove('axfs');x.querySelector('.fsbtn').textContent='⛶ Ceo ekran';});
+  if(on){d.classList.add('axfs');d.querySelector('.fsbtn').textContent='✕ Zatvori';try{if(d.requestFullscreen)d.requestFullscreen().catch(()=>{});}catch(e){}}
+  else if(document.fullscreenElement){try{document.exitFullscreen();}catch(e){}}
+  drawAxo();
+}
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement){const d=document.querySelector('.axblock.axfs');if(d){d.classList.remove('axfs');d.querySelector('.fsbtn').textContent='⛶ Ceo ekran';}}setTimeout(drawAxo,50);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const d=document.querySelector('.axblock.axfs');if(d)toggleAxFs(d);}});
+window.addEventListener('resize',()=>{if(document.querySelector('.axblock.axfs'))drawAxo();});
 function updateAxButtons(){for(const k of AXO_KEYS)$('ax'+k.toUpperCase()).setAttribute('aria-pressed',axRev[k]?'true':'false');}
 function setAxAll(v){for(const k of AXO_KEYS)axRev[k]=v;updateAxButtons();drawAxo();}
 for(const k of AXO_KEYS)$('ax'+k.toUpperCase()).onclick=()=>{axRev[k]=!axRev[k];updateAxButtons();drawAxo();};
