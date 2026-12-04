@@ -1368,7 +1368,7 @@ function chainCurves(segs){
   return out;
 }
 function angLabel(th){const a=th>90?180-th:th,r=Math.round(a*10)/10;return String(r).replace('.',',')+'°'+(th>90.5?' (ulevo)':'');}
-function planAnim(segs,c){
+function planAnim(segs,c,refs){
   const st=[],cur=[];
   for(const s of segs){const L=Math.hypot(s.x2-s.x1,s.y2-s.y1);if(L<0.5)continue;(L<0.25*c?cur:st).push(s);}
   const groups=[];
@@ -1390,19 +1390,40 @@ function planAnim(segs,c){
     const L=gr.segs.map(s=>{let a=[s.x1,s.y1],b=[s.x2,s.y2];if(V2.dot(V2.sub(b,a),u)<0){const q=a;a=b;b=q;}return {a,b,len:Math.hypot(b[0]-a[0],b[1]-a[1]),dash:s.dash,thin:s.thin};});
     // linije po redu (po udaljenosti), pa podgrupe da trougao ne bude prevelik
     const perp=[-u[1],u[0]];L.sort((x,y)=>V2.dot(x.a,perp)-V2.dot(y.a,perp)||V2.dot(x.a,u)-V2.dot(y.a,u));
-    const maxLen=Math.max(...L.map(l=>l.len)),S=Math.max(3*c,1.7*maxLen+1.6*pad);
+    const maxLen=Math.max(...L.map(l=>l.len));let S=Math.max(3*c,1.7*maxLen+1.6*pad);
+    // osnovna poluprava (ili osnovna vodoravna linija) za ovaj pravac
+    let ref=null;
+    if(refs){
+      if(isV){const b=refs.find(r=>r.base);if(b)ref={vert:true,P:b.P};}
+      else for(const r of refs){let rt=Math.atan2(-r.dir[1],r.dir[0])*180/Math.PI;rt=((rt%180)+180)%180;if(rt>179)rt-=180;if(Math.abs(rt-th)<1){ref=r;break;}}
+    }
+    let RL=null;
+    if(ref){
+      let a=ref.P,b=ref.vert?V2.add(ref.P,V2.mul(u,maxLen*0.5)):V2.add(ref.P,V2.mul(ref.dir,ref.len));
+      if(V2.dot(V2.sub(b,a),u)<0){const q=a;a=b;b=q;}
+      RL={a,b,len:Math.hypot(b[0]-a[0],b[1]-a[1]),ref:true,hl:!ref.vert};
+    }
     const fit=sub=>{const cc=Math.min(...sub.map(l=>V2.dot(l.a,p)))-pad*up;let need=0;for(const l of sub){const si=(cc-V2.dot(l.a,p))/up;need=Math.max(need,l.len-si+pad*0.6);}return need<=S+1e-6?cc:null;};
-    const subs=[];let curS=[];
-    for(const l of L){const tr=curS.concat([l]);if(curS.length&&fit(tr)===null){subs.push(curS);curS=[l];}else curS=tr;}
-    if(curS.length)subs.push(curS);
+    const subs=[],ccs=[];let curS=[];
+    if(RL){
+      const all=[RL].concat(L),cc=ref.vert?V2.dot(ref.P,p):Math.min(...all.map(l=>V2.dot(l.a,p)))-pad*up;
+      let need=0;for(const l of all){const si=(cc-V2.dot(l.a,p))/up;need=Math.max(need,l.len-si+pad*0.6);}
+      S=Math.max(3*c,need);subs.push(all);ccs.push(cc);
+    }else{
+      for(const l of L){const tr=curS.concat([l]);if(curS.length&&fit(tr)===null){subs.push(curS);curS=[l];}else curS=tr;}
+      if(curS.length)subs.push(curS);
+    }
     const cap0=' – '+(isH?'vodoravne linije':isV?'uspravne linije':'linije pod '+angLabel(th));
     const allOffs=[];for(const l of L){const o=V2.dot(l.a,perp);if(!allOffs.some(q=>Math.abs(q-o)<2))allOffs.push(o);}
-    const G={type:'line',u,Cof,S,lines:[],subs:[],t0:t,cap:(allOffs.length>1?'Dva trougla – paralelne linije'+cap0.replace(' – ',': ')+' (trougao '+tri+' klizi po drugom trouglu)':'Trougao '+tri+cap0)};
+    const refName=RL?(ref.vert?'osnovnu vodoravnu liniju':ref.base?'osnovnu vodoravnu liniju (osu)':'osnovnu polupravu pod '+angLabel(th)):'';
+    const G={type:'line',u,Cof,S,lines:[],subs:[],t0:t,capRef:RL?(ref.vert?'Uspravne linije: trougao 30°/60° stoji na drugom trouglu postavljenom uz osnovnu vodoravnu liniju':'Postavi trougao '+tri+' uz '+refName+', a drugi trougao prisloni uz njega'):null,
+      cap:RL?(ref.vert?'Uspravne linije: trougao klizi po drugom trouglu duž osnovne linije':'Sve linije paralelne sa '+refName.replace('osnovnu polupravu','osnovnom polupravom').replace('osnovnu vodoravnu liniju','osnovnom vodoravnom linijom')+': trougao '+tri+' klizi po drugom trouglu'):(allOffs.length>1?'Dva trougla – paralelne linije'+cap0.replace(' – ',': ')+' (trougao '+tri+' klizi po drugom trouglu)':'Trougao '+tri+cap0)};
     t+=420;let prevA=null;
-    for(const sub of subs){
-      const cc=fit(sub)??(Math.min(...sub.map(l=>V2.dot(l.a,p)))-pad*up);
+    for(let si0=0;si0<subs.length;si0++){const sub=subs[si0];
+      const cc=ccs[si0]??fit(sub)??(Math.min(...sub.map(l=>V2.dot(l.a,p)))-pad*up);
       for(const l of sub){const si=(cc-V2.dot(l.a,p))/up;l.A=V2.add(l.a,V2.mul(u,si));}
-      sub.sort((x,y)=>V2.dot(x.A,w)-V2.dot(y.A,w)||V2.dot(x.a,u)-V2.dot(y.a,u));
+      if(RL){const t0r=V2.dot(RL.A,w);sub.sort((x,y)=>(x.ref?-1:y.ref?1:0)||Math.abs(V2.dot(x.A,w)-t0r)-Math.abs(V2.dot(y.A,w)-t0r)||V2.dot(x.a,u)-V2.dot(y.a,u));}
+      else sub.sort((x,y)=>V2.dot(x.A,w)-V2.dot(y.A,w)||V2.dot(x.a,u)-V2.dot(y.a,u));
       let guide=null;
       const offs=[];for(const l of sub){const o=V2.dot(l.a,perp);if(!offs.some(q=>Math.abs(q-o)<2))offs.push(o);}
       if(offs.length>1){let t0=Infinity,t1=-Infinity;for(const l of sub){const C=Cof(l.A,S);for(const q of [l.A,C]){const tq=V2.dot(q,w);t0=Math.min(t0,tq);t1=Math.max(t1,tq);}}
@@ -1412,6 +1433,7 @@ function planAnim(segs,c){
       if(prevA){t+=350;prevA=null;}
       for(const l of sub){
         let s0=t,s1=t;if(prevA&&Math.hypot(l.A[0]-prevA[0],l.A[1]-prevA[1])>1){s1=t+480;t=s1;}
+        if(l.ref){G.lines.push(Object.assign(l,{Afrom:l.A,s0,s1,d0:t,d1:t,sub:sg,r0:t,r1:t+1300}));G.refEnd=t+1300;t+=1300;prevA=l.A;continue;}
         const dur=Math.max(380,l.len/0.26);
         G.lines.push(Object.assign(l,{Afrom:prevA||l.A,s0,s1,d0:t,d1:t+dur,sub:sg}));t+=dur+160;prevA=l.A;
       }
@@ -1448,6 +1470,7 @@ function renderPlan(g,plan,t,c){
   for(const G of plan.groups){
     if(t<G.t0)break;
     for(const l of G.lines){
+      if(l.ref){if(l.hl&&t>=l.r0&&t<G.t1){g.save();g.strokeStyle='#16a34a';g.lineWidth=3.2;g.globalAlpha=t<l.r1?1:0.45;g.beginPath();g.moveTo(l.a[0],l.a[1]);g.lineTo(l.b[0],l.b[1]);g.stroke();g.restore();}continue;}
       if(t<=l.d0)continue;const f=Math.min(1,(t-l.d0)/(l.d1-l.d0));
       if(G.type==='line'){const e=V2.add(l.a,V2.mul(V2.sub(l.b,l.a),f));stroke(l.a,e,l.dash,l.thin);if(f<1)tip=e;}
       else{let need=l.pl.len*f,pts=l.pl.pts;g.strokeStyle='#dc2626';g.lineWidth=lw;g.setLineDash(l.dash?[5,4]:[]);g.beginPath();g.moveTo(pts[0][0],pts[0][1]);let last=pts[0];
@@ -1455,7 +1478,7 @@ function renderPlan(g,plan,t,c){
           if(d<=need){g.lineTo(pts[i][0],pts[i][1]);last=pts[i];need-=d;}else{const q=V2.add(pts[i-1],V2.mul(V2.sub(pts[i],pts[i-1]),need/d));g.lineTo(q[0],q[1]);last=q;need=0;}}
         g.stroke();g.setLineDash([]);if(f<1)tip=last;}
     }
-    if(t<G.t1){cap=G.cap;
+    if(t<G.t1){cap=(G.capRef&&t<G.refEnd)?G.capRef:G.cap;
       if(G.type==='line'){
         const al=Math.min(1,(t-G.t0)/350,(G.t1-t)/200);
         let A=G.lines[0].A;
@@ -1478,7 +1501,7 @@ function startAxAnim(k){
   const res=drawAxoTo(cv,axWrapFor(k),curGeo,k,true,axStep[k],true);
   if(!res||!res.segs||!res.segs.length)return;
   const buf=document.createElement('canvas');buf.width=cv.width;buf.height=cv.height;buf.getContext('2d').drawImage(cv,0,0);
-  const plan=planAnim(res.segs,res.c),g=cv.getContext('2d');
+  const plan=planAnim(res.segs,res.c,res.refs),g=cv.getContext('2d');
   axAnim={k,raf:0,last:performance.now(),t:0};
   const frame=now=>{if(!axAnim||axAnim.k!==k)return;axAnim.t+=Math.max(0,Math.min(100,now-axAnim.last))*axSpeed;axAnim.last=now;
     g.setTransform(1,0,0,1,0,0);g.drawImage(buf,0,0);g.setTransform(res.dpr,0,0,res.dpr,0,0);
@@ -1606,7 +1629,7 @@ function drawAxoTo(cv,wrap,geo,key,shown,step,anim){
           const cs=[[-r,-r],[r,-r],[r,r],[-r,r]].map(([a,b])=>Q(h.u+a,h.w+b));g.moveTo(cs[0][0],cs[0][1]);for(const q of cs.slice(1))g.lineTo(q[0],q[1]);g.closePath();g.stroke();}
       }
     }
-    if(step<NS)return {segs:animSegs,c,dpr};
+    if(step<NS)return {segs:animSegs,c,dpr,refs:guides.map(gd=>({P:[cx,cy],dir:[gd.d[0],-gd.d[1]],len:gd.len*c})).concat([{P:[cx,cy],dir:[1,0],len:2.5*c,base:true}])};
   }
   g.strokeStyle='#1f2933';
   if($('axHidden').checked&&av.hid.length){
